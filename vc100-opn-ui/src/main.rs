@@ -12,6 +12,9 @@ struct Config {
     backend_host: String,
     backend_port: u16,
     token: String,
+    live_scope: String,
+    exclude_ips: HashSet<String>,
+    extra_macs: HashSet<String>,
 }
 
 struct LiveTraffic {
@@ -30,11 +33,27 @@ fn load_config() -> Config {
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(36431);
     let token = env::var("AC_ADMIN_TOKEN").unwrap_or_default();
+    let live_scope = env::var("VC100_LIVE_SCOPE").unwrap_or_else(|_| "wifi".to_string());
+    let exclude_ips = env::var("VC100_EXCLUDE_IPS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let extra_macs = env::var("VC100_EXTRA_MACS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
     Config {
         listen,
         backend_host,
         backend_port,
         token,
+        live_scope,
+        exclude_ips,
+        extra_macs,
     }
 }
 
@@ -115,10 +134,11 @@ fn mac_prefix5(mac: &str) -> Option<String> {
     None
 }
 
-fn extract_wifi_ips(json: &str) -> HashSet<String> {
+fn extract_wifi_ips(json: &str, cfg: &Config) -> HashSet<String> {
     let mut ips = HashSet::new();
-    let mut exact_macs = HashSet::new();
+    let mut exact_macs = cfg.extra_macs.clone();
     let mut missing_prefix5 = HashSet::new();
+    let lan_all = cfg.live_scope.eq_ignore_ascii_case("lan");
 
     for obj in json.split('{').skip(1) {
         let obj = obj.split('}').next().unwrap_or(obj);
@@ -135,7 +155,7 @@ fn extract_wifi_ips(json: &str) -> HashSet<String> {
             }
         }
         if let Some(ip_str) = ip {
-            if !ip_str.is_empty() && !ip_str.contains(' ') {
+            if !ip_str.is_empty() && !ip_str.contains(' ') && !cfg.exclude_ips.contains(&ip_str) {
                 ips.insert(ip_str);
             }
         }
@@ -145,9 +165,19 @@ fn extract_wifi_ips(json: &str) -> HashSet<String> {
         if out.status.success() {
             let text = String::from_utf8_lossy(&out.stdout);
             for ln in text.lines() {
+                if ln.contains("(incomplete)") {
+                    continue;
+                }
                 if let (Some(l1), Some(l2)) = (ln.find('('), ln.find(')')) {
                     if l2 > l1 + 1 {
                         let ip = &ln[l1 + 1..l2];
+                        if cfg.exclude_ips.contains(ip) {
+                            continue;
+                        }
+                        if lan_all && ln.contains(" on mce0 ") {
+                            ips.insert(ip.to_string());
+                            continue;
+                        }
                         if let Some(at_pos) = ln.find(" at ") {
                             let mac = ln[at_pos + 4..]
                                 .split_whitespace()
@@ -176,7 +206,11 @@ fn extract_wifi_ips(json: &str) -> HashSet<String> {
                 let Some(raw_ip) = it.next() else { continue };
                 let Some(raw_mac) = it.next() else { continue };
                 let ip = raw_ip.split('%').next().unwrap_or(raw_ip);
-                if ip.starts_with("fe80:") || !ip.contains(':') {
+                if ip.starts_with("fe80:") || !ip.contains(':') || cfg.exclude_ips.contains(ip) {
+                    continue;
+                }
+                if lan_all && ln.contains(" mce0 ") {
+                    ips.insert(ip.to_string());
                     continue;
                 }
                 let mac = raw_mac.to_ascii_lowercase();
@@ -338,7 +372,7 @@ fn spawn_sampler(cfg: Arc<Config>, live: Arc<Mutex<LiveTraffic>>) {
             let tick_start = Instant::now();
             if last_clients_fetch.elapsed() >= Duration::from_secs(5) || wifi_ips.is_empty() {
                 if let Some(body) = fetch_backend_get(&cfg, "/api/v1/clients", true) {
-                    wifi_ips = extract_wifi_ips(&body);
+                    wifi_ips = extract_wifi_ips(&body, &cfg);
                     last_clients_fetch = Instant::now();
                 }
             }
@@ -517,47 +551,6 @@ html, body, #root {{
       }} catch (e) {{}}
     }}
   }});
-  function fmtMbps(kbps) {{
-    var m = (kbps || 0) / 1000;
-    if (m <= 0) return '0 Mbps';
-    if (m >= 100) return Math.round(m) + ' Mbps';
-    if (m >= 1) return m.toFixed(1).replace(/\.0$/, '') + ' Mbps';
-    if (m >= 0.01) return m.toFixed(2).replace(/0$/, '') + ' Mbps';
-    return '<0.01 Mbps';
-  }}
-  var liveInFlight = false;
-  var lastLive = null;
-  function applyLiveDom() {{
-    if (!lastLive) return;
-    if (location.pathname !== '/' && location.pathname !== '') return;
-    var stats = document.querySelectorAll('.stats .stat');
-    for (var i = 0; i < stats.length; i++) {{
-      var lblEl = stats[i].querySelector('.stat-label');
-      var valEl = stats[i].querySelector('.stat-value');
-      if (!lblEl || !valEl) continue;
-      var lbl = (lblEl.textContent || '').trim();
-      if (lbl === '下行' && valEl.textContent !== lastLive.down) valEl.textContent = lastLive.down;
-      else if (lbl === '上行' && valEl.textContent !== lastLive.up) valEl.textContent = lastLive.up;
-    }}
-  }}
-  function pollLiveTraffic() {{
-    if (document.hidden || liveInFlight) return;
-    if (location.pathname !== '/' && location.pathname !== '') return;
-    if (!document.querySelector('.stats .stat')) return;
-    liveInFlight = true;
-    window.fetch('/api/v1/live-traffic').then(function(r) {{
-      return r.ok ? r.json() : null;
-    }}).then(function(d) {{
-      if (d && d.ready) {{
-        lastLive = {{ down: fmtMbps(d.down_kbps), up: fmtMbps(d.up_kbps) }};
-        applyLiveDom();
-      }}
-    }}).catch(function() {{}}).finally(function() {{
-      liveInFlight = false;
-    }});
-  }}
-  setInterval(pollLiveTraffic, 1000);
-  setInterval(applyLiveDom, 250);
 }})();
 </script>"#,
         csrf = safe_csrf
@@ -595,6 +588,8 @@ fn handle_client(mut client: TcpStream, cfg: Arc<Config>, live: Arc<Mutex<LiveTr
     let mut accept = String::new();
     let mut accept_encoding = String::new();
     let mut opn_csrf = String::new();
+    let mut config_rev = String::new();
+    let mut idemp_key = String::new();
 
     loop {
         let mut line = String::new();
@@ -614,6 +609,8 @@ fn handle_client(mut client: TcpStream, cfg: Arc<Config>, live: Arc<Mutex<LiveTr
                 "accept" => accept = val.to_string(),
                 "accept-encoding" => accept_encoding = val.to_string(),
                 "x-opn-csrf" => opn_csrf = val.to_string(),
+                "config-revision" => config_rev = val.to_string(),
+                "idempotency-key" => idemp_key = val.to_string(),
                 _ => {}
             }
         }
@@ -671,6 +668,8 @@ fn handle_client(mut client: TcpStream, cfg: Arc<Config>, live: Arc<Mutex<LiveTr
             &content_type,
             &accept,
             &accept_encoding,
+            &config_rev,
+            &idemp_key,
             &req_body,
         );
         return;
@@ -688,6 +687,8 @@ fn proxy_to_backend(
     content_type: &str,
     accept: &str,
     accept_encoding: &str,
+    config_rev: &str,
+    idemp_key: &str,
     req_body: &[u8],
 ) {
     let addr = format!("{}:{}", cfg.backend_host, cfg.backend_port);
@@ -727,6 +728,12 @@ fn proxy_to_backend(
     }
     if target.starts_with("/assets/") && !accept_encoding.is_empty() {
         req.push_str(&format!("Accept-Encoding: {}\r\n", accept_encoding));
+    }
+    if !config_rev.is_empty() {
+        req.push_str(&format!("Config-Revision: {}\r\n", config_rev));
+    }
+    if !idemp_key.is_empty() {
+        req.push_str(&format!("Idempotency-Key: {}\r\n", idemp_key));
     }
     if !req_body.is_empty() {
         req.push_str(&format!("Content-Length: {}\r\n", req_body.len()));

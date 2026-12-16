@@ -106,6 +106,12 @@ class ProxyController extends BaseIndexController
         if (!empty($_SERVER['HTTP_ACCEPT'])) {
             $headers[] = 'Accept: ' . $_SERVER['HTTP_ACCEPT'];
         }
+        if (!empty($_SERVER['HTTP_CONFIG_REVISION'])) {
+            $headers[] = 'Config-Revision: ' . $_SERVER['HTTP_CONFIG_REVISION'];
+        }
+        if (!empty($_SERVER['HTTP_IDEMPOTENCY_KEY'])) {
+            $headers[] = 'Idempotency-Key: ' . $_SERVER['HTTP_IDEMPOTENCY_KEY'];
+        }
 
         $isSse = (strpos($path, '/events/stream') !== false) ||
                  (isset($_SERVER['HTTP_ACCEPT']) && stripos($_SERVER['HTTP_ACCEPT'], 'text/event-stream') !== false);
@@ -141,7 +147,7 @@ class ProxyController extends BaseIndexController
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
-            CURLOPT_TIMEOUT => 20,
+            CURLOPT_TIMEOUT => 60,
         ];
         if ($body !== false && $body !== '' && !in_array($method, ['GET', 'HEAD'], true)) {
             $opts[CURLOPT_POSTFIELDS] = $body;
@@ -162,7 +168,8 @@ class ProxyController extends BaseIndexController
         foreach (explode("\r\n", substr($raw, 0, $hdrSize)) as $line) {
             if (stripos($line, 'Content-Type:') === 0 ||
                 stripos($line, 'Cache-Control:') === 0 ||
-                stripos($line, 'Content-Disposition:') === 0) {
+                stripos($line, 'Content-Disposition:') === 0 ||
+                stripos($line, 'Config-Revision:') === 0) {
                 header($line);
             }
         }
