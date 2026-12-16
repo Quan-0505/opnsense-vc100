@@ -1,0 +1,94 @@
+#!/bin/sh
+# PROVIDE: vc100
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="vc100"
+rcvar="vc100_enable"
+pidfile="/var/run/${name}.pid"
+uipidfile="/var/run/${name}-ui.pid"
+vc100_bin="/usr/local/libexec/vc100/ac"
+vc100_uibin="/usr/local/libexec/vc100/vc100-opn-ui"
+vc100_envfile="/usr/local/etc/vc100.env"
+vc100_datadir="/var/db/vc100"
+vc100_logfile="/var/log/vc100.log"
+vc100_uilogfile="/var/log/vc100-ui.log"
+
+load_rc_config $name
+: ${vc100_enable:="NO"}
+
+start_cmd="vc100_start"
+stop_cmd="vc100_stop"
+status_cmd="vc100_status"
+
+vc100_start() {
+    if vc100_status >/dev/null 2>&1; then
+        echo "${name} is already running."
+        return 0
+    fi
+    kldload linux64 2>/dev/null || true
+    mkdir -p "${vc100_datadir}"
+    chown -R nobody:nobody "${vc100_datadir}"
+    chmod 700 "${vc100_datadir}"
+    touch "${vc100_logfile}" "${vc100_uilogfile}"
+    chown nobody:nobody "${vc100_logfile}"; chown root:wheel "${vc100_uilogfile}"
+    chmod 640 "${vc100_logfile}" "${vc100_uilogfile}"
+    if [ ! -f "${vc100_envfile}" ]; then
+        echo "Missing ${vc100_envfile}" >&2
+        return 1
+    fi
+    (
+        while IFS='=' read -r k v || [ -n "$k" ]; do
+            case "$k" in
+                ''|\#*) continue ;;
+            esac
+            export "${k}=${v}"
+        done < "${vc100_envfile}"
+        port=$(printf '%s' "${AC_HTTP_LISTEN_ADDR:-:36431}" | awk -F: '{print $NF}')
+        export VC100_BACKEND_HOST="127.0.0.1"
+        export VC100_BACKEND_PORT="${port:-36431}"
+        export VC100_UI_LISTEN="127.0.0.1:36435"
+        /usr/sbin/daemon -f -P "${pidfile}" -o "${vc100_logfile}" -u nobody "${vc100_bin}"
+        if [ -x "${vc100_uibin}" ]; then
+            /usr/sbin/daemon -f -P "${uipidfile}" -o "${vc100_uilogfile}" "${vc100_uibin}"
+        fi
+    )
+    sleep 1
+    vc100_status
+}
+
+vc100_stop() {
+    for pf in "${uipidfile}" "${pidfile}"; do
+        if [ -f "${pf}" ]; then
+            pid=$(cat "${pf}" 2>/dev/null)
+            if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+                kill "${pid}" 2>/dev/null || true
+                for _ in 1 2 3 4 5; do
+                    kill -0 "${pid}" 2>/dev/null || break
+                    sleep 1
+                done
+                kill -9 "${pid}" 2>/dev/null || true
+            fi
+            rm -f "${pf}"
+        fi
+    done
+    pkill -f "${vc100_uibin}" 2>/dev/null || true
+    pkill -f "${vc100_bin}" 2>/dev/null || true
+    echo "${name} stopped."
+}
+
+vc100_status() {
+    if [ -f "${pidfile}" ]; then
+        pid=$(cat "${pidfile}" 2>/dev/null)
+        if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+            echo "${name} is running as pid ${pid}."
+            return 0
+        fi
+    fi
+    echo "${name} is not running."
+    return 1
+}
+
+run_rc_command "$1"

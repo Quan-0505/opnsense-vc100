@@ -1,0 +1,5 @@
+{
+    "product_name": "os-vc100",
+    "product_version": "1.0.0",
+    "product_comment": "VC100 Wireless Controller for OPNsense"
+}

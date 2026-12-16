@@ -1,0 +1,35 @@
+<model>
+    <mount>//OPNsense/VC100</mount>
+    <version>1.0.0</version>
+    <description>VC100 Wireless Controller for OPNsense</description>
+    <items>
+        <general>
+            <Enabled type="BooleanField">
+                <Default>1</Default>
+                <Required>Y</Required>
+            </Enabled>
+            <CapwapListen type="TextField">
+                <Default>:5246</Default>
+                <Required>Y</Required>
+            </CapwapListen>
+            <AdvertisedIPv4 type="NetworkField">
+                <NetMaskAllowed>N</NetMaskAllowed>
+                <AddressFamily>ipv4</AddressFamily>
+                <Default>192.168.1.1</Default>
+                <Required>Y</Required>
+            </AdvertisedIPv4>
+            <HttpListen type="TextField">
+                <Default>:36431</Default>
+                <Required>Y</Required>
+            </HttpListen>
+            <AdminToken type="TextField">
+                <Default>change-me-admin-token</Default>
+                <Required>Y</Required>
+            </AdminToken>
+            <Metrics type="BooleanField">
+                <Default>0</Default>
+                <Required>Y</Required>
+            </Metrics>
+        </general>
+    </items>
+</model>

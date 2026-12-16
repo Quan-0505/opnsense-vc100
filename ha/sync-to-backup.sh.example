@@ -1,0 +1,17 @@
+#!/bin/sh
+# Master (OPNsense) -> Standby (Docker host) periodic data sync template
+# Install on OPNsense: /usr/local/libexec/vc100/sync-to-backup.sh (chmod 700)
+# Cron example: */10 * * * * root /usr/local/libexec/vc100/sync-to-backup.sh
+set -e
+
+BACKUP_HOST="${BACKUP_HOST:-root@<BACKUP_HOST_IP>}"
+BACKUP_DATA_DIR="${BACKUP_DATA_DIR:-/opt/vc100/data}"
+SSH_KEY="${SSH_KEY:-/root/.ssh/id_ed25519}"
+
+/usr/local/etc/rc.d/vc100 status >/dev/null 2>&1 || exit 0
+BACKUP_RUN=$(ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 "$BACKUP_HOST" "docker inspect -f '{{.State.Running}}' vc100 2>/dev/null || echo false")
+if [ "$BACKUP_RUN" = "true" ]; then
+    exit 0
+fi
+
+tar -czf - -C /var/db/vc100 . | ssh -i "$SSH_KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 "$BACKUP_HOST" "rm -rf ${BACKUP_DATA_DIR}/* && tar -xzf - -C ${BACKUP_DATA_DIR} && chown -R 65532:65532 ${BACKUP_DATA_DIR} && chmod 700 ${BACKUP_DATA_DIR}"

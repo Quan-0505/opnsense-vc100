@@ -1,0 +1,7 @@
+<menu>
+    <Services>
+        <VC100 VisibleName="VC100 无线控制器" cssClass="fa fa-wifi fa-fw" order="25">
+            <Settings VisibleName="设置与控制台" order="10" url="/ui/vc100"/>
+        </VC100>
+    </Services>
+</menu>

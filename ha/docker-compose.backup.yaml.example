@@ -1,0 +1,22 @@
+services:
+  vc100:
+    image: joaoeraphaela624/vc100:latest
+    container_name: vc100
+    user: "65532:65532"
+    network_mode: host
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    env_file: .env
+    environment:
+      AC_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+      - /etc/localtime:/etc/localtime:ro
+      # Optional: mount a custom /ac binary if needed
+      # - ./bin/ac:/ac:ro
+    restart: "no"

@@ -1,0 +1,38 @@
+<form>
+    <field>
+        <id>vc100.general.Enabled</id>
+        <label>启用 VC100 服务</label>
+        <type>checkbox</type>
+        <help>开启或关闭本地 VC100 无线控制器守护进程。</help>
+    </field>
+    <field>
+        <id>vc100.general.CapwapListen</id>
+        <label>CAPWAP 监听地址</label>
+        <type>text</type>
+        <help>默认 :5246（UDP），用于 AP 控制通信。</help>
+    </field>
+    <field>
+        <id>vc100.general.AdvertisedIPv4</id>
+        <label>通告 IPv4 地址</label>
+        <type>text</type>
+        <help>向 AP 通告的控制器 IPv4 地址，同网段填本机 LAN IP（如 192.168.1.1）。</help>
+    </field>
+    <field>
+        <id>vc100.general.HttpListen</id>
+        <label>Web 后台监听地址</label>
+        <type>text</type>
+        <help>默认 :36431（TCP），用于访问 VC100 控制台与 REST API。</help>
+    </field>
+    <field>
+        <id>vc100.general.AdminToken</id>
+        <label>登录令牌（至少 8 位）</label>
+        <type>text</type>
+        <help>用于登录 VC100 控制台及调用 REST API 的管理令牌。</help>
+    </field>
+    <field>
+        <id>vc100.general.Metrics</id>
+        <label>启用 Prometheus Metrics</label>
+        <type>checkbox</type>
+        <help>默认关闭；开启后暴露 /metrics 监控指标接口。</help>
+    </field>
+</form>

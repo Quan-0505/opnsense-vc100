@@ -1,0 +1,9 @@
+<acl>
+    <page-services-vc100>
+        <name>Services: VC100 Wireless Controller</name>
+        <patterns>
+            <pattern>ui/vc100/*</pattern>
+            <pattern>api/vc100/*</pattern>
+        </patterns>
+    </page-services-vc100>
+</acl>
