@@ -12,40 +12,89 @@ uipidfile="/var/run/${name}-ui.pid"
 vc100_bin="/usr/local/libexec/vc100/ac"
 vc100_uibin="/usr/local/libexec/vc100/vc100-opn-ui"
 vc100_envfile="/usr/local/etc/vc100.env"
-vc100_datadir="/var/db/vc100"
-vc100_logfile="/var/log/vc100.log"
-vc100_uilogfile="/var/log/vc100-ui.log"
+vc100_diskdir="/var/db/vc100"
+vc100_memdir="/var/run/vc100-mem"
+vc100_flush="/usr/local/libexec/vc100/flush-to-disk.py"
 
 load_rc_config $name
 : ${vc100_enable:="NO"}
 
+extra_commands="flush"
 start_cmd="vc100_start"
 stop_cmd="vc100_stop"
 status_cmd="vc100_status"
+flush_cmd="vc100_flush"
 
-vc100_start() {
-    if vc100_status >/dev/null 2>&1; then
-        echo "${name} is already running."
-        return 0
-    fi
-    kldload linux64 2>/dev/null || true
-    mkdir -p "${vc100_datadir}"
-    chown -R nobody:nobody "${vc100_datadir}"
-    chmod 700 "${vc100_datadir}"
-    touch "${vc100_logfile}" "${vc100_uilogfile}"
-    chown nobody:nobody "${vc100_logfile}"; chown root:wheel "${vc100_uilogfile}"
-    chmod 640 "${vc100_logfile}" "${vc100_uilogfile}"
-    if [ ! -f "${vc100_envfile}" ]; then
-        echo "Missing ${vc100_envfile}" >&2
-        return 1
-    fi
-    (
+vc100_load_env() {
+    VC100_USE_TMPFS="1"
+    VC100_TMPFS_SIZE="512M"
+    if [ -f "${vc100_envfile}" ]; then
         while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 ''|\#*) continue ;;
             esac
             export "${k}=${v}"
         done < "${vc100_envfile}"
+    fi
+    case "${VC100_TMPFS_SIZE}" in
+        256M|512M|1024M) ;;
+        *) VC100_TMPFS_SIZE="512M" ;;
+    esac
+}
+
+vc100_mount_mem() {
+    mkdir -p "${vc100_diskdir}" "${vc100_memdir}"
+    if ! mount -t tmpfs | grep -q " on ${vc100_memdir} "; then
+        kldload tmpfs 2>/dev/null || true
+        mount -t tmpfs -o "size=${VC100_TMPFS_SIZE},mode=0755" tmpfs "${vc100_memdir}"
+    fi
+}
+
+vc100_flush() {
+    if [ -x "${vc100_flush}" ] && [ -f "${vc100_memdir}/ac.db" ]; then
+        /usr/local/bin/python3 "${vc100_flush}"
+    fi
+}
+
+vc100_start() {
+    if vc100_status >/dev/null 2>&1; then
+        echo "${name} is already running."
+        return 0
+    fi
+    if [ ! -f "${vc100_envfile}" ]; then
+        echo "Missing ${vc100_envfile}" >&2
+        return 1
+    fi
+    kldload linux64 2>/dev/null || true
+    (
+        vc100_load_env
+        if [ "${VC100_USE_TMPFS}" = "1" ]; then
+            vc100_mount_mem
+            if [ ! -f "${vc100_memdir}/ac.db" ] && [ -d "${vc100_diskdir}" ]; then
+                cp -a "${vc100_diskdir}/." "${vc100_memdir}/" 2>/dev/null || true
+            fi
+            run_dir="${vc100_memdir}"
+            vc100_logfile="${vc100_memdir}/vc100.log"
+            vc100_uilogfile="${vc100_memdir}/vc100-ui.log"
+            chown -R nobody:nobody "${run_dir}"
+            chmod 755 "${run_dir}"
+        else
+            if mount -t tmpfs | grep -q " on ${vc100_memdir} "; then
+                vc100_flush || true
+                umount "${vc100_memdir}" 2>/dev/null || true
+            fi
+            mkdir -p "${vc100_diskdir}"
+            run_dir="${vc100_diskdir}"
+            vc100_logfile="/var/log/vc100.log"
+            vc100_uilogfile="/var/log/vc100-ui.log"
+            chown -R nobody:nobody "${run_dir}"
+            chmod 700 "${run_dir}"
+        fi
+        touch "${vc100_logfile}" "${vc100_uilogfile}"
+        chown nobody:nobody "${vc100_logfile}"
+        chown root:wheel "${vc100_uilogfile}"
+        chmod 640 "${vc100_logfile}" "${vc100_uilogfile}"
+        export AC_DATA_DIR="${run_dir}"
         port=$(printf '%s' "${AC_HTTP_LISTEN_ADDR:-:36431}" | awk -F: '{print $NF}')
         export VC100_BACKEND_HOST="127.0.0.1"
         export VC100_BACKEND_PORT="${port:-36431}"
@@ -76,6 +125,10 @@ vc100_stop() {
     done
     pkill -f "${vc100_uibin}" 2>/dev/null || true
     pkill -f "${vc100_bin}" 2>/dev/null || true
+    if mount -t tmpfs | grep -q " on ${vc100_memdir} "; then
+        vc100_flush || true
+        umount "${vc100_memdir}" 2>/dev/null || true
+    fi
     echo "${name} stopped."
 }
 

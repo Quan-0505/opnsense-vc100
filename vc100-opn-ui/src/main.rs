@@ -25,6 +25,160 @@ struct LiveTraffic {
     last_requested: Option<Instant>,
 }
 
+struct HostnamesCache {
+    updated_at: Option<Instant>,
+    json: String,
+}
+
+fn clean_hostname(raw: &str) -> String {
+    raw.trim()
+        .trim_matches('"')
+        .trim_end_matches('.')
+        .trim()
+        .to_string()
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 4);
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+fn collect_hostnames_json() -> String {
+    let mut macs: HashMap<String, String> = HashMap::new();
+
+    if let Ok(conf) = std::fs::read_to_string("/usr/local/etc/kea/kea-dhcp4.conf") {
+        for block in conf.split('{') {
+            let chunk = block.split('}').next().unwrap_or(block);
+            if let (Some(hw), Some(hn)) = (
+                extract_json_str_field(chunk, "hw-address"),
+                extract_json_str_field(chunk, "hostname"),
+            ) {
+                let mac = hw.trim().to_ascii_lowercase();
+                let name = clean_hostname(&hn);
+                if mac.len() == 17 && !name.is_empty() && name != "*" {
+                    macs.insert(mac, name);
+                }
+            }
+        }
+    }
+
+    if let Ok(csv) = std::fs::read_to_string("/var/db/kea/kea-leases4.csv") {
+        for ln in csv.lines().skip(1) {
+            let cols: Vec<&str> = ln.split(',').collect();
+            if cols.len() >= 10 {
+                let mac = cols[1].trim().to_ascii_lowercase();
+                let name = clean_hostname(cols[8]);
+                let state = cols[9].trim();
+                if mac.len() == 17 && !name.is_empty() && name != "*" {
+                    if state == "0" || !macs.contains_key(&mac) {
+                        macs.insert(mac, name);
+                    }
+                }
+            }
+        }
+    }
+
+    if let Ok(dnsmasq) = std::fs::read_to_string("/var/db/dnsmasq.leases") {
+        for ln in dnsmasq.lines() {
+            let cols: Vec<&str> = ln.split_whitespace().collect();
+            if cols.len() >= 4 {
+                let mac = cols[1].trim().to_ascii_lowercase();
+                let name = clean_hostname(cols[3]);
+                if mac.len() == 17 && !name.is_empty() && name != "*" {
+                    macs.entry(mac).or_insert(name);
+                }
+            }
+        }
+    }
+
+    if let Ok(isc) = std::fs::read_to_string("/var/dhcpd/var/db/dhcpd.leases") {
+        let mut cur_mac = String::new();
+        let mut cur_name = String::new();
+        for raw in isc.lines() {
+            let ln = raw.trim();
+            if ln.starts_with("lease ") {
+                cur_mac.clear();
+                cur_name.clear();
+            } else if let Some(rest) = ln.strip_prefix("hardware ethernet ") {
+                cur_mac = rest.trim_end_matches(';').trim().to_ascii_lowercase();
+            } else if let Some(rest) = ln.strip_prefix("client-hostname ") {
+                cur_name = clean_hostname(rest.trim_end_matches(';'));
+            } else if ln == "}" {
+                if cur_mac.len() == 17 && !cur_name.is_empty() && cur_name != "*" {
+                    macs.entry(cur_mac.clone()).or_insert_with(|| cur_name.clone());
+                }
+                cur_mac.clear();
+                cur_name.clear();
+            }
+        }
+    }
+
+    let mut prefix_sets: HashMap<String, HashSet<String>> = HashMap::new();
+    for (mac, name) in &macs {
+        if let Some(p5) = mac_prefix5(mac) {
+            prefix_sets.entry(p5).or_default().insert(name.clone());
+        }
+    }
+
+    let mut out = String::with_capacity(macs.len() * 48 + 64);
+    out.push_str("{\"macs\":{");
+    let mut first = true;
+    for (mac, name) in &macs {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        out.push('"');
+        out.push_str(&json_escape(mac));
+        out.push_str("\":\"");
+        out.push_str(&json_escape(name));
+        out.push('"');
+    }
+    out.push_str("},\"prefix5\":{");
+    first = true;
+    for (p5, names) in &prefix_sets {
+        if names.len() == 1 {
+            if let Some(name) = names.iter().next() {
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                out.push('"');
+                out.push_str(&json_escape(p5.trim_end_matches(':')));
+                out.push_str("\":\"");
+                out.push_str(&json_escape(name));
+                out.push('"');
+            }
+        }
+    }
+    out.push_str("}}");
+    out
+}
+
+fn get_hostnames_json(cache: &Arc<Mutex<HostnamesCache>>) -> String {
+    let mut g = cache.lock().unwrap();
+    let fresh = g
+        .updated_at
+        .map(|t| t.elapsed() < Duration::from_secs(10))
+        .unwrap_or(false);
+    if !fresh {
+        g.json = collect_hostnames_json();
+        g.updated_at = Some(Instant::now());
+    }
+    g.json.clone()
+}
+
 fn load_config() -> Config {
     let listen = env::var("VC100_UI_LISTEN").unwrap_or_else(|_| "127.0.0.1:36435".to_string());
     let backend_host = env::var("VC100_BACKEND_HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
@@ -562,7 +716,12 @@ html, body, #root {{
     Ok(html)
 }
 
-fn handle_client(mut client: TcpStream, cfg: Arc<Config>, live: Arc<Mutex<LiveTraffic>>) {
+fn handle_client(
+    mut client: TcpStream,
+    cfg: Arc<Config>,
+    live: Arc<Mutex<LiveTraffic>>,
+    hostnames: Arc<Mutex<HostnamesCache>>,
+) {
     let _ = client.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = client.set_write_timeout(Some(Duration::from_secs(30)));
 
@@ -627,6 +786,12 @@ fn handle_client(mut client: TcpStream, cfg: Arc<Config>, live: Arc<Mutex<LiveTr
 
     if target == "/health" {
         send_simple(&client, "200 OK", "application/json; charset=utf-8", br#"{"status":"ok"}"#);
+        return;
+    }
+
+    if target == "/api/v1/hostnames" || target.starts_with("/api/v1/hostnames?") {
+        let body = get_hostnames_json(&hostnames);
+        send_simple(&client, "200 OK", "application/json; charset=utf-8", body.as_bytes());
         return;
     }
 
@@ -778,6 +943,10 @@ fn main() {
         ready: false,
         last_requested: None,
     }));
+    let hostnames = Arc::new(Mutex::new(HostnamesCache {
+        updated_at: None,
+        json: String::new(),
+    }));
     spawn_sampler(Arc::clone(&cfg), Arc::clone(&live));
 
     let listener = TcpListener::bind(&cfg.listen).unwrap_or_else(|e| {
@@ -793,7 +962,8 @@ fn main() {
         if let Ok(client) = stream {
             let cfg_c = Arc::clone(&cfg);
             let live_c = Arc::clone(&live);
-            thread::spawn(move || handle_client(client, cfg_c, live_c));
+            let hostnames_c = Arc::clone(&hostnames);
+            thread::spawn(move || handle_client(client, cfg_c, live_c, hostnames_c));
         }
     }
 }

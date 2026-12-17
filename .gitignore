@@ -18,5 +18,6 @@ ac.new
 .env
 *.env
 !*.env.example
+!os-vc100/usr/local/opnsense/service/templates/OPNsense/VC100/vc100.env
 *.pem
 *.key

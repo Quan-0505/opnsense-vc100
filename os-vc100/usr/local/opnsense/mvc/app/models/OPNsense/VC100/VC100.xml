@@ -30,6 +30,19 @@
                 <Default>0</Default>
                 <Required>Y</Required>
             </Metrics>
+            <UseTmpfs type="BooleanField">
+                <Default>1</Default>
+                <Required>Y</Required>
+            </UseTmpfs>
+            <TmpfsSize type="OptionField">
+                <Default>512M</Default>
+                <Required>Y</Required>
+                <OptionValues>
+                    <opt256 value="256M">256 MiB</opt256>
+                    <opt512 value="512M">512 MiB</opt512>
+                    <opt1024 value="1024M">1 GiB</opt1024>
+                </OptionValues>
+            </TmpfsSize>
         </general>
     </items>
 </model>

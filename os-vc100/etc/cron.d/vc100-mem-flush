@@ -1,0 +1,1 @@
+5 4 * * * root /usr/local/etc/rc.d/vc100 flush >/dev/null 2>&1
