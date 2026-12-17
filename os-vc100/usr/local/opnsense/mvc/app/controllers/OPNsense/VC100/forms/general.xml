@@ -37,14 +37,14 @@
     </field>
     <field>
         <id>vc100.general.UseTmpfs</id>
-        <label>运行内存存储（tmpfs）</label>
-        <type>checkbox</type>
-        <help>开启后数据库与日志在内存盘 /var/run/vc100-mem 运行，大幅减少 SSD 写入；启停与每日定时自动同步回 /var/db/vc100。</help>
+        <label>数据与日志存储</label>
+        <type>dropdown</type>
+        <help>选择运行内存 (tmpfs) 时数据库与日志在 /var/run/vc100-mem 运行，大幅减少 SSD 写入，启停与每日 04:05 自动同步回磁盘；选择磁盘则直接写入 /var/db/vc100。</help>
     </field>
     <field>
         <id>vc100.general.TmpfsSize</id>
         <label>内存盘容量上限</label>
         <type>dropdown</type>
-        <help>仅在开启运行内存存储（tmpfs）时生效，按需动态占用，不会预先吃满内存；推荐 512 MiB。</help>
+        <help>仅在选择运行内存 (tmpfs) 时生效，按需动态占用，不会预先吃满内存；推荐 512 MiB。</help>
     </field>
 </form>

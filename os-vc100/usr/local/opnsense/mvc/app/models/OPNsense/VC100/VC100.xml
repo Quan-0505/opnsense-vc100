@@ -30,9 +30,13 @@
                 <Default>0</Default>
                 <Required>Y</Required>
             </Metrics>
-            <UseTmpfs type="BooleanField">
+            <UseTmpfs type="OptionField">
                 <Default>1</Default>
                 <Required>Y</Required>
+                <OptionValues>
+                    <opt_tmpfs value="1">运行内存 (tmpfs)</opt_tmpfs>
+                    <opt_disk value="0">磁盘 (/var/db/vc100)</opt_disk>
+                </OptionValues>
             </UseTmpfs>
             <TmpfsSize type="OptionField">
                 <Default>512M</Default>
