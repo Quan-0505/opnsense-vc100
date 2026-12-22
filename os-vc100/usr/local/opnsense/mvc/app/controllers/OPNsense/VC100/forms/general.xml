@@ -39,7 +39,7 @@
         <id>vc100.general.UseTmpfs</id>
         <label>数据与日志存储</label>
         <type>dropdown</type>
-        <help>选择运行内存 (tmpfs) 时数据库与日志在 /var/run/vc100-mem 运行，大幅减少 SSD 写入，启停与每日 04:05 自动同步回磁盘；选择磁盘则直接写入 /var/db/vc100。</help>
+        <help>选择分层内存 (tmpfs) 时，核心配置、证书与令牌变更实时原子落盘到 /var/db/vc100（断电零丢失），高频历史采样与运行日志留在 /var/run/vc100-mem 内存盘大幅减少 SSD 写入，启停与每日 04:05 自动同步快照；选择全磁盘则全部直接写入 /var/db/vc100。</help>
     </field>
     <field>
         <id>vc100.general.TmpfsSize</id>

@@ -70,6 +70,9 @@ vc100_start() {
         vc100_load_env
         if [ "${VC100_USE_TMPFS}" = "1" ]; then
             vc100_mount_mem
+            mkdir -p "${vc100_diskdir}"
+            chown -R nobody:nobody "${vc100_diskdir}"
+            chmod 700 "${vc100_diskdir}"
             if [ ! -f "${vc100_memdir}/ac.db" ] && [ -d "${vc100_diskdir}" ]; then
                 cp -a "${vc100_diskdir}/." "${vc100_memdir}/" 2>/dev/null || true
             fi
@@ -78,6 +81,7 @@ vc100_start() {
             vc100_uilogfile="${vc100_memdir}/vc100-ui.log"
             chown -R nobody:nobody "${run_dir}"
             chmod 755 "${run_dir}"
+            export AC_PERSIST_DIR="${vc100_diskdir}"
         else
             if mount -t tmpfs | grep -q " on ${vc100_memdir} "; then
                 vc100_flush || true
@@ -89,6 +93,7 @@ vc100_start() {
             vc100_uilogfile="/var/log/vc100-ui.log"
             chown -R nobody:nobody "${run_dir}"
             chmod 700 "${run_dir}"
+            unset AC_PERSIST_DIR
         fi
         touch "${vc100_logfile}" "${vc100_uilogfile}"
         chown nobody:nobody "${vc100_logfile}"

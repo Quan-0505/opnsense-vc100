@@ -34,8 +34,8 @@
                 <Default>1</Default>
                 <Required>Y</Required>
                 <OptionValues>
-                    <opt_tmpfs value="1">运行内存 (tmpfs)</opt_tmpfs>
-                    <opt_disk value="0">磁盘 (/var/db/vc100)</opt_disk>
+                    <opt_tmpfs value="1">分层内存 (核心配置实时落盘，日志/采样写内存)</opt_tmpfs>
+                    <opt_disk value="0">全磁盘 (/var/db/vc100)</opt_disk>
                 </OptionValues>
             </UseTmpfs>
             <TmpfsSize type="OptionField">
