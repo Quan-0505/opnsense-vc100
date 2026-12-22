@@ -83,6 +83,12 @@
 
 <script>
     $(document).ready(function() {
+        if (!window.location.hash) {
+            if (document.documentElement.scrollTop > 0) document.documentElement.scrollTop = 0;
+            requestAnimationFrame(function() {
+                if (document.documentElement.scrollTop > 0) document.documentElement.scrollTop = 0;
+            });
+        }
         var data_get_map = {'frm_GeneralSettings': "/api/vc100/settings/get"};
         mapDataToFormUI(data_get_map).done(function() {
             formatTokenizersUI();
