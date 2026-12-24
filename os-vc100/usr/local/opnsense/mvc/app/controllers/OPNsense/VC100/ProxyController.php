@@ -116,7 +116,7 @@ class ProxyController extends BaseIndexController
         $isSse = (strpos($path, '/events/stream') !== false) ||
                  (isset($_SERVER['HTTP_ACCEPT']) && stripos($_SERVER['HTTP_ACCEPT'], 'text/event-stream') !== false);
         if ($isSse) {
-            @set_time_limit(0);
+            @set_time_limit(55);
             while (ob_get_level() > 0) {
                 @ob_end_flush();
             }
@@ -128,7 +128,8 @@ class ProxyController extends BaseIndexController
                 CURLOPT_HTTPHEADER => $headers,
                 CURLOPT_RETURNTRANSFER => false,
                 CURLOPT_HEADER => false,
-                CURLOPT_TIMEOUT => 0,
+                CURLOPT_CONNECTTIMEOUT => 2,
+                CURLOPT_TIMEOUT => 50,
                 CURLOPT_WRITEFUNCTION => function ($ch, $chunk) {
                     echo $chunk;
                     @flush();
