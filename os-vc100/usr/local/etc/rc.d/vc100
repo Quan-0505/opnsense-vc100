@@ -52,12 +52,11 @@ vc100_mount_mem() {
 
 vc100_flush() {
     vc100_load_env
-    if [ -x "${vc100_flush}" ] && [ -d "${vc100_memdir}" ]; then
-        if [ "${VC100_USE_TMPFS}" = "1" ]; then
-            /usr/local/bin/python3 "${vc100_flush}" --certs-only
-        elif [ -f "${vc100_memdir}/ac.db" ]; then
-            /usr/local/bin/python3 "${vc100_flush}"
-        fi
+    if [ "${VC100_USE_TMPFS}" = "1" ]; then
+        return 0
+    fi
+    if [ -x "${vc100_flush}" ] && [ -f "${vc100_memdir}/ac.db" ]; then
+        /usr/local/bin/python3 "${vc100_flush}"
     fi
 }
 
@@ -73,28 +72,29 @@ vc100_start() {
     kldload linux64 2>/dev/null || true
     (
         vc100_load_env
+        mkdir -p "${vc100_diskdir}"
+        chown -R nobody:nobody "${vc100_diskdir}"
+        chmod 700 "${vc100_diskdir}"
+        unset AC_PERSIST_DIR
         if [ "${VC100_USE_TMPFS}" = "1" ]; then
             vc100_mount_mem
-            mkdir -p "${vc100_diskdir}"
-            chown -R nobody:nobody "${vc100_diskdir}"
-            chmod 700 "${vc100_diskdir}"
-            if [ ! -f "${vc100_memdir}/ac.db" ] && [ -d "${vc100_diskdir}" ]; then
-                cp -a "${vc100_diskdir}/." "${vc100_memdir}/" 2>/dev/null || true
-            fi
-            run_dir="${vc100_memdir}"
-            chown -R nobody:nobody "${run_dir}"
-            chmod 755 "${run_dir}"
-            export AC_PERSIST_DIR="${vc100_diskdir}"
+            chown -R nobody:nobody "${vc100_memdir}"
+            chmod 755 "${vc100_memdir}"
+            case "${VC100_TMPFS_SIZE}" in
+                256M) hist_max_mb="160" ;;
+                1024M) hist_max_mb="896" ;;
+                *) hist_max_mb="384" ;;
+            esac
+            export AC_DATA_DIR="${vc100_diskdir}"
+            export AC_HISTORY_DIR="${vc100_memdir}"
+            export AC_HISTORY_MAX_MB="${hist_max_mb}"
+            run_dir="${vc100_diskdir}"
         else
             if mount -t tmpfs | grep -q " on ${vc100_memdir} "; then
-                vc100_flush || true
                 umount "${vc100_memdir}" 2>/dev/null || true
             fi
-            mkdir -p "${vc100_diskdir}"
             run_dir="${vc100_diskdir}"
-            chown -R nobody:nobody "${run_dir}"
-            chmod 700 "${run_dir}"
-            unset AC_PERSIST_DIR
+            unset AC_HISTORY_DIR AC_HISTORY_MAX_MB
         fi
         mkdir -p /var/log/vc100
         vc100_logfile="/var/log/vc100/vc100.log"
