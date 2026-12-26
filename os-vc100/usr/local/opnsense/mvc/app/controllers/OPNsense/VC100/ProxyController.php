@@ -141,14 +141,30 @@ class ProxyController extends BaseIndexController
             return;
         }
 
+        @set_time_limit(130);
+        $headers[] = 'Expect:';
         $body = file_get_contents('php://input');
+        if (($body === false || $body === '') &&
+            !empty($_FILES['file']['tmp_name']) &&
+            is_uploaded_file($_FILES['file']['tmp_name'])) {
+            $body = file_get_contents($_FILES['file']['tmp_name']);
+            $headers = array_values(array_filter($headers, function ($h) {
+                return stripos($h, 'Content-Type:') !== 0;
+            }));
+            $headers[] = 'Content-Type: application/octet-stream';
+            if (!isset($_GET['filename']) || $_GET['filename'] === '') {
+                $fname = basename((string)($_FILES['file']['name'] ?? 'firmware.bin'));
+                $sep = (strpos($targetUrl, '?') !== false) ? '&' : '?';
+                $targetUrl .= $sep . 'filename=' . rawurlencode($fname);
+            }
+        }
         $ch = curl_init($targetUrl);
         $opts = [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
-            CURLOPT_TIMEOUT => 60,
+            CURLOPT_TIMEOUT => 120,
         ];
         if ($body !== false && $body !== '' && !in_array($method, ['GET', 'HEAD'], true)) {
             $opts[CURLOPT_POSTFIELDS] = $body;

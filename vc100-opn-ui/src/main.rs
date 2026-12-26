@@ -722,8 +722,8 @@ fn handle_client(
     live: Arc<Mutex<LiveTraffic>>,
     hostnames: Arc<Mutex<HostnamesCache>>,
 ) {
-    let _ = client.set_read_timeout(Some(Duration::from_secs(15)));
-    let _ = client.set_write_timeout(Some(Duration::from_secs(30)));
+    let _ = client.set_read_timeout(Some(Duration::from_secs(120)));
+    let _ = client.set_write_timeout(Some(Duration::from_secs(120)));
 
     let mut reader = match client.try_clone() {
         Ok(c) => BufReader::new(c),
@@ -775,8 +775,18 @@ fn handle_client(
         }
     }
 
+    const MAX_REQ_BODY_BYTES: usize = 64 * 1024 * 1024;
+    if content_length > MAX_REQ_BODY_BYTES {
+        send_simple(
+            &client,
+            "413 Payload Too Large",
+            "application/json; charset=utf-8",
+            br#"{"error":{"code":"too_large","message":"request body exceeds 64 MiB limit"}}"#,
+        );
+        return;
+    }
     let mut req_body = Vec::new();
-    if content_length > 0 && content_length <= 8 * 1024 * 1024 {
+    if content_length > 0 {
         req_body.resize(content_length, 0);
         if reader.read_exact(&mut req_body).is_err() {
             send_simple(&client, "400 Bad Request", "text/plain", b"incomplete body");
@@ -875,7 +885,8 @@ fn proxy_to_backend(
         let _ = backend.set_read_timeout(None);
         let _ = client.set_write_timeout(None);
     } else {
-        let _ = backend.set_read_timeout(Some(Duration::from_secs(20)));
+        let _ = backend.set_read_timeout(Some(Duration::from_secs(120)));
+        let _ = backend.set_write_timeout(Some(Duration::from_secs(120)));
     }
 
     let mut req = format!(

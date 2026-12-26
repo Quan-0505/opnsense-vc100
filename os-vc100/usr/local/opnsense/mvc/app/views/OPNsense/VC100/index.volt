@@ -167,6 +167,7 @@
             <ul class="dropdown-menu">
                 <li><a href="#" data-nav="配置" data-path="/system"><i class="fa fa-history fa-fw"></i> 配置修订</a></li>
                 <li><a href="#" data-nav="定时" data-path="/system?view=schedules"><i class="fa fa-clock-o fa-fw"></i> 定时任务</a></li>
+                <li><a href="#" data-nav="固件" data-path="/system?view=firmware"><i class="fa fa-upload fa-fw"></i> 固件升级</a></li>
                 <li><a href="#" data-nav="令牌" data-path="/system?view=tokens"><i class="fa fa-key fa-fw"></i> 管理令牌</a></li>
             </ul>
         </li>
